@@ -1,0 +1,845 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>ID / Passport Photo Formatter</title>
+<style>
+  :root {
+    --bg:     #1e1e2e; --mantle: #181825; --crust:  #11111b;
+    --panel:  #313244; --overlay:#45475a; --surface:#45475a;
+    --fg:     #cdd6f4; --sub:    #6c7086;
+    --accent: #89b4fa; --green:  #a6e3a1; --red:    #f38ba8; --yellow: #f9e2af;
+  }
+  *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    background: var(--bg); color: var(--fg);
+    font-family: 'Helvetica Neue', Helvetica, Arial, sans-serif;
+    font-size: 13px; display: flex; flex-direction: column;
+    height: 100vh; overflow: hidden;
+  }
+
+  /* ── Toolbar ── */
+  #toolbar {
+    display: flex; align-items: center; gap: 8px; flex-shrink: 0;
+    padding: 8px 14px; background: var(--mantle);
+    border-bottom: 1px solid var(--overlay);
+  }
+  #toolbar h1 { font-size: 14px; font-weight: 700; color: var(--accent); white-space: nowrap; }
+  #hint { flex: 1; color: var(--sub); font-size: 11px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .zoom-row { display: flex; align-items: center; gap: 3px; }
+  #zoom-input {
+    width: 58px; text-align: center; font-size: 12px;
+    background: var(--overlay); color: var(--fg);
+    border: 1px solid transparent; border-radius: 5px;
+    padding: 4px 4px 4px 6px;
+  }
+  #zoom-input:focus { outline: none; border-color: var(--accent); }
+  /* hide spinner arrows */
+  #zoom-input::-webkit-outer-spin-button,
+  #zoom-input::-webkit-inner-spin-button { -webkit-appearance: none; margin: 0; }
+  #zoom-unit { font-size: 12px; color: var(--sub); margin-left: 1px; }
+
+  button {
+    background: var(--panel); color: var(--fg); border: none;
+    border-radius: 6px; padding: 6px 12px; font-size: 12px;
+    cursor: pointer; transition: background .15s; white-space: nowrap;
+  }
+  button:hover     { background: var(--overlay); }
+  button:disabled  { opacity: .38; cursor: default; }
+  button.primary   { background: var(--accent); color: #11111b; font-weight: 600; }
+  button.primary:hover { background: #74aaef; }
+  button.primary:disabled { background: var(--panel); color: var(--fg); font-weight: normal; }
+  .zbtn { padding: 5px 9px; font-size: 15px; line-height: 1; }
+
+  /* ── Layout ── */
+  #main { display: flex; flex: 1; overflow: hidden; }
+
+  /* ── Canvas area ── */
+  #canvas-wrap {
+    flex: 1; display: flex; align-items: center; justify-content: center;
+    background: var(--crust); overflow: hidden; position: relative;
+  }
+  #canvas-wrap.empty { flex-direction: column; gap: 14px; color: var(--sub); }
+  .drop-icon  { font-size: 52px; opacity: .28; }
+  .drop-label { font-size: 16px; }
+  canvas { display: block; }
+
+  /* ── Sidebar ── */
+  #sidebar {
+    width: 250px; min-width: 250px; background: var(--panel);
+    border-left: 1px solid var(--overlay);
+    display: flex; flex-direction: column; overflow-y: auto;
+  }
+
+  .sb-section {
+    padding: 14px 14px 12px;
+    border-bottom: 1px solid var(--overlay);
+  }
+  .sb-title {
+    font-size: 11px; font-weight: 700; letter-spacing: .07em;
+    text-transform: uppercase; color: var(--accent); margin-bottom: 8px;
+  }
+
+  /* Validation rows */
+  .vrow { display: flex; justify-content: space-between; align-items: baseline; padding: 3px 0; }
+  .vlbl { color: var(--sub); font-size: 12px; }
+  .vval { font-weight: 700; font-size: 13px; }
+  .ok   { color: var(--green);  }
+  .fail { color: var(--red);    }
+  .warn { color: var(--yellow); }
+  .dim  { color: var(--sub);    }
+  .req  { color: var(--sub); font-size: 11px; }
+
+  #badge {
+    margin-top: 10px; padding: 9px 12px; border-radius: 7px;
+    font-size: 12px; font-weight: 600; text-align: center;
+    line-height: 1.55; white-space: pre-line; background: var(--overlay);
+  }
+  #badge.ready    { background: #1a3a2a; color: var(--green);  }
+  #badge.warn     { background: #3a1a1a; color: var(--red);    }
+  #badge.unverified { background: #3a3010; color: var(--yellow); }
+
+  /* Requirement inputs */
+  .req-row { display: flex; align-items: center; gap: 5px; padding: 4px 0; flex-wrap: wrap; }
+  .req-row label { color: var(--sub); font-size: 12px; min-width: 82px; }
+  input[type=number], input[type=text] {
+    background: var(--overlay); color: var(--fg);
+    border: 1px solid transparent; border-radius: 5px;
+    padding: 4px 6px; font-size: 12px;
+    transition: border-color .15s;
+  }
+  input[type=number]:focus, input[type=text]:focus {
+    outline: none; border-color: var(--accent);
+  }
+  input[type=number] { width: 52px; text-align: center; }
+  .unit { color: var(--sub); font-size: 12px; }
+
+  /* Save section */
+  .path-row { display: flex; gap: 6px; margin-bottom: 8px; }
+  .path-row input { flex: 1; font-size: 11px; min-width: 0; }
+  .path-row button { padding: 5px 10px; font-size: 12px; flex-shrink: 0; }
+  .name-row { display: flex; align-items: center; gap: 6px; margin-bottom: 6px; }
+  .name-row label { color: var(--sub); font-size: 12px; white-space: nowrap; }
+  .name-row input { flex: 1; }
+  select {
+    background: var(--overlay); color: var(--fg); border: 1px solid transparent;
+    border-radius: 5px; padding: 4px 6px; font-size: 12px; cursor: pointer;
+  }
+  select:focus { outline: none; border-color: var(--accent); }
+
+  /* Legend */
+  .leg { display: flex; align-items: center; gap: 8px; font-size: 12px; padding: 3px 0; }
+  .sw  { width: 20px; height: 3px; border-radius: 2px; flex-shrink: 0; }
+  .swv { width: 3px; height: 16px; border-radius: 2px; flex-shrink: 0; }
+  .tip { font-size: 11px; color: var(--sub); line-height: 1.75; margin-top: 6px; }
+
+  /* ── Shake animation (validation error) ── */
+  @keyframes shake {
+    0%,100% { transform: translateX(0); }
+    15%     { transform: translateX(-7px); }
+    35%     { transform: translateX(7px); }
+    55%     { transform: translateX(-5px); }
+    75%     { transform: translateX(5px); }
+  }
+  .shake { animation: shake .45s ease; }
+
+  /* ── Toast ── */
+  #toast {
+    position: fixed; bottom: 20px; left: 50%;
+    transform: translateX(-50%) translateY(60px);
+    background: var(--overlay); color: var(--fg);
+    padding: 10px 22px; border-radius: 8px; font-size: 13px; font-weight: 500;
+    transition: transform .3s; pointer-events: none; z-index: 99; white-space: pre-line;
+    text-align: center;
+  }
+  #toast.show { transform: translateX(-50%) translateY(0); }
+  #toast.ok   { background: #1a3a2a; color: var(--green); }
+  #toast.err  { background: #5a1a1a; color: var(--red);   }
+</style>
+</head>
+<body>
+
+<!-- ── Toolbar ── -->
+<div id="toolbar">
+  <h1>Passport Photo</h1>
+  <button onclick="document.getElementById('fi').click()">Open Photo</button>
+  <input type="file" id="fi" accept=".jpg,.jpeg,.png" hidden>
+  <button id="btn-position" class="primary" disabled onclick="positionFromLines()">📐 Position Image</button>
+  <button id="btn-detect"   disabled onclick="autoDetect()">✨ Auto-detect</button>
+  <span id="hint">Open a JPEG or PNG to begin</span>
+  <div class="zoom-row">
+    <button class="zbtn" onclick="doZoom(1/1.15)" title="Zoom out">−</button>
+    <input id="zoom-input" type="number" value="100" min="1" max="1000"
+           title="Zoom % — type a value or use + / −"
+           onchange="setZoomFromInput()"
+           onkeydown="if(event.key==='Enter') this.blur()">
+    <span id="zoom-unit">%</span>
+    <button class="zbtn" onclick="doZoom(1.15)"   title="Zoom in">+</button>
+    <button onclick="resetView()" title="Reset zoom &amp; pan">↺</button>
+  </div>
+</div>
+
+<!-- ── Main ── -->
+<div id="main">
+
+  <!-- Canvas -->
+  <div id="canvas-wrap" class="empty">
+    <div class="drop-icon">📷</div>
+    <div class="drop-label">Open a photo or drag &amp; drop here</div>
+  </div>
+
+  <!-- Sidebar -->
+  <div id="sidebar">
+
+    <!-- Validation -->
+    <div class="sb-section">
+      <div class="sb-title">Validation</div>
+
+      <div class="vrow">
+        <span class="vlbl">Head height</span>
+        <span class="vval dim" id="v-head">—</span>
+      </div>
+      <div class="vrow">
+        <span class="req">Required: <span id="req-head-label">50 – 60 %</span></span>
+      </div>
+
+      <div class="vrow" style="margin-top:6px">
+        <span class="vlbl">Eye level (from bottom)</span>
+        <span class="vval dim" id="v-eye">—</span>
+      </div>
+      <div class="vrow">
+        <span class="req">Required: <span id="req-eye-label">50 – 60 %</span></span>
+      </div>
+
+      <div class="vrow" style="margin-top:6px">
+        <span class="vlbl">Dimensions</span>
+        <span class="vval dim" id="v-dims">—</span>
+      </div>
+      <div class="vrow">
+        <span class="vlbl">Est. file size</span>
+        <span class="vval dim" id="v-size">—</span>
+      </div>
+
+      <div id="badge">Open a photo to begin</div>
+    </div>
+
+    <!-- Requirements -->
+    <div class="sb-section">
+      <div class="sb-title">Requirements</div>
+
+      <div class="req-row">
+        <label>Head height</label>
+        <input type="number" id="head-min" value="50" min="1" max="99"> <span class="unit">–</span>
+        <input type="number" id="head-max" value="60" min="1" max="99"> <span class="unit">%</span>
+      </div>
+      <div class="req-row">
+        <label>Eye from bottom</label>
+        <input type="number" id="eye-min" value="50" min="1" max="99"> <span class="unit">–</span>
+        <input type="number" id="eye-max" value="60" min="1" max="99"> <span class="unit">%</span>
+      </div>
+      <div class="req-row">
+        <label>Min dimensions</label>
+        <input type="number" id="min-w" value="400" min="1" style="width:56px"> <span class="unit">×</span>
+        <input type="number" id="min-h" value="600" min="1" style="width:56px"> <span class="unit">px</span>
+      </div>
+      <div class="req-row">
+        <label>Max file size</label>
+        <input type="number" id="max-mb" value="2" min="0.1" step="0.5"> <span class="unit">MB</span>
+      </div>
+    </div>
+
+    <!-- Save -->
+    <div class="sb-section">
+      <div class="sb-title">Save</div>
+
+      <div class="path-row">
+        <input type="text" id="dest-path" placeholder="Browser Downloads folder" readonly title="Click Browse to choose a folder">
+        <button onclick="browseDest()">Browse…</button>
+      </div>
+
+      <div class="name-row">
+        <label>Filename</label>
+        <input type="text" id="dest-name" value="passport_photo">
+      </div>
+
+      <div class="name-row">
+        <label>Format</label>
+        <select id="fmt">
+          <option value="jpeg">JPEG</option>
+          <option value="png">PNG</option>
+        </select>
+      </div>
+
+      <button id="btn-save" class="primary" disabled onclick="save()"
+              style="width:100%;margin-top:10px;padding:8px">
+        Save Photo
+      </button>
+    </div>
+
+    <!-- Legend -->
+    <div class="sb-section">
+      <div class="sb-title">Reference lines</div>
+      <div class="leg"><div class="sw" style="background:#f9e2af"></div>Top of head / hair</div>
+      <div class="leg"><div class="sw" style="background:#a6e3a1"></div>Eye level</div>
+      <div class="leg"><div class="sw" style="background:#a6e3a1"></div>Bottom of chin</div>
+      <div class="leg"><div class="swv" style="background:#89b4fa"></div>Face center (drag left/right)</div>
+      <div class="leg"><div class="sw" style="background:#f38ba8"></div><span style="color:var(--sub)">Red = needs adjustment</span></div>
+      <div class="tip">
+        <b>1.</b> Drag the 4 lines onto face features<br>
+        <b>2.</b> Click <b>📐 Position Image</b> to fit<br>
+        <b>Scroll</b> or <b>+ / −</b> to zoom &nbsp;·&nbsp; <b>Drag image</b> to pan<br>
+        <b>✨ Auto-detect</b> gives approximate starting positions<br>
+        Lines &amp; border turn <span style="color:var(--green)">green</span> when valid
+      </div>
+    </div>
+
+  </div><!-- /sidebar -->
+</div><!-- /main -->
+
+<div id="toast"></div>
+
+<script>
+// ─── Constants ───────────────────────────────────────────────────────────────
+const FW = 480, FH = 720;
+const SNAP = 11;
+const MIN_ZOOM = 0.05, MAX_ZOOM = 10;
+
+// ─── State ───────────────────────────────────────────────────────────────────
+let origFile = null, origW = 0, origH = 0;
+const img = new Image();
+let baseScale = 1, zoom = 1, panX = 0, panY = 0;
+
+// Reference lines in original-image coords
+let hairY = 0, eyeY = 0, chinY = 0;  // horizontal lines (image Y)
+let faceCX = 0;                        // vertical line (image X)
+let hairConfirmed = false;   // true only after user manually drags the hair line
+
+let dragWhat = null, dragPrev = null;
+
+// ─── DOM ─────────────────────────────────────────────────────────────────────
+const wrap   = document.getElementById('canvas-wrap');
+const btnSv  = document.getElementById('btn-save');
+const btnDt  = document.getElementById('btn-detect');
+const btnPos = document.getElementById('btn-position');
+const hint   = document.getElementById('hint');
+let canvas, ctx;
+
+// ─── Requirements (live) ─────────────────────────────────────────────────────
+function reqs() {
+  return {
+    headMin: (+document.getElementById('head-min').value || 50) / 100,
+    headMax: (+document.getElementById('head-max').value || 60) / 100,
+    eyeMin:  (+document.getElementById('eye-min').value  || 50) / 100,
+    eyeMax:  (+document.getElementById('eye-max').value  || 60) / 100,
+    minW:    +document.getElementById('min-w').value  || 400,
+    minH:    +document.getElementById('min-h').value  || 600,
+    maxMB:   +document.getElementById('max-mb').value || 2,
+  };
+}
+// Update requirement labels in validation section
+function syncReqLabels() {
+  const r = reqs();
+  document.getElementById('req-head-label').textContent =
+    `${Math.round(r.headMin*100)} – ${Math.round(r.headMax*100)} %`;
+  document.getElementById('req-eye-label').textContent =
+    `${Math.round(r.eyeMin*100)} – ${Math.round(r.eyeMax*100)} %`;
+  if (origW) draw();
+}
+document.querySelectorAll('#head-min,#head-max,#eye-min,#eye-max,#min-w,#min-h,#max-mb')
+  .forEach(el => el.addEventListener('input', syncReqLabels));
+
+// ─── Canvas ───────────────────────────────────────────────────────────────────
+function initCanvas() {
+  if (canvas) canvas.remove();
+  canvas = document.createElement('canvas');
+  canvas.width = FW; canvas.height = FH;
+  canvas.style.cursor = 'grab';
+  canvas.style.boxShadow = '0 0 0 2px #45475a, 0 8px 40px rgba(0,0,0,.65)';
+  canvas.addEventListener('mousedown',  onPress);
+  canvas.addEventListener('mousemove',  onMove);
+  canvas.addEventListener('mouseup',    onRelease);
+  canvas.addEventListener('mouseleave', onRelease);
+  canvas.addEventListener('wheel', e => {
+    e.preventDefault();
+    const [mx, my] = cxy(e);
+    const factor = Math.pow(0.999, e.deltaY);
+    applyZoom(factor, mx, my);
+  }, { passive: false });
+  wrap.classList.remove('empty');
+  wrap.innerHTML = '';
+  wrap.appendChild(canvas);
+  ctx = canvas.getContext('2d');
+}
+
+// ─── File loading ─────────────────────────────────────────────────────────────
+document.getElementById('fi').addEventListener('change', e => {
+  if (e.target.files[0]) loadFile(e.target.files[0]);
+  e.target.value = '';
+});
+document.addEventListener('dragover', e => e.preventDefault());
+document.addEventListener('drop', e => {
+  e.preventDefault();
+  if (e.dataTransfer.files[0]) loadFile(e.dataTransfer.files[0]);
+});
+
+function loadFile(f) {
+  const ext = f.name.split('.').pop().toLowerCase();
+  if (!['jpg','jpeg','png'].includes(ext)) { toast('Only JPEG and PNG supported.', 'err'); return; }
+  origFile = f;
+  img.onload = () => {
+    origW = img.naturalWidth; origH = img.naturalHeight;
+    baseScale = Math.max(FW / origW, FH / origH);
+    zoom = 1;
+    panX = (FW - origW * baseScale) / 2;
+    panY = (FH - origH * baseScale) / 2;
+    // Sensible default line positions (typical portrait)
+    hairY = origH * 0.07;
+    eyeY  = origH * 0.37;
+    chinY = origH * 0.62;
+    faceCX = origW / 2;
+    hairConfirmed = false;
+    initCanvas();
+    [btnSv, btnDt, btnPos].forEach(b => b.disabled = false);
+    hint.textContent = 'Drag the 4 lines to face features, then click "📐 Position Image"';
+    setZoomInput();
+    draw();
+    URL.revokeObjectURL(img.src);
+  };
+  img.src = URL.createObjectURL(f);
+}
+
+// ─── Coordinate helpers ────────────────────────────────────────────────────────
+function imgToCanY(y) { return y * baseScale * zoom + panY; }
+function canToImgY(y) { return (y - panY) / (baseScale * zoom); }
+function imgToCanX(x) { return x * baseScale * zoom + panX; }
+function canToImgX(x) { return (x - panX) / (baseScale * zoom); }
+function cxy(e) {
+  const r = canvas.getBoundingClientRect();
+  return [(e.clientX - r.left) * (FW / r.width),
+          (e.clientY - r.top)  * (FH / r.height)];
+}
+
+// ─── Validation ────────────────────────────────────────────────────────────────
+function validate() {
+  const r = reqs();
+  const hYc = imgToCanY(hairY), eYc = imgToCanY(eyeY), cYc = imgToCanY(chinY);
+  const headPct    = (cYc - hYc) / FH;
+  const eyeFromBot = (FH - eYc) / FH;
+  const headInRange = r.headMin <= headPct && headPct <= r.headMax;
+  return {
+    headOk:    headInRange && hairConfirmed,   // only truly OK if user verified
+    headWarn:  headInRange && !hairConfirmed,  // in range but hair not confirmed
+    eyeOk:     r.eyeMin  <= eyeFromBot && eyeFromBot <= r.eyeMax,
+    headPct, eyeFromBot, hYc, eYc, cYc,
+  };
+}
+
+// ─── Draw ──────────────────────────────────────────────────────────────────────
+function draw() {
+  if (!ctx) return;
+  ctx.clearRect(0, 0, FW, FH);
+
+  // Checkerboard background
+  for (let x = 0; x < FW; x += 20)
+    for (let y = 0; y < FH; y += 20) {
+      ctx.fillStyle = (((x+y)/20) % 2 === 0) ? '#252535' : '#1a1a2e';
+      ctx.fillRect(x, y, 20, 20);
+    }
+
+  // Image (clipped to frame)
+  if (origW) {
+    ctx.save();
+    ctx.beginPath(); ctx.rect(0, 0, FW, FH); ctx.clip();
+    ctx.drawImage(img, panX, panY, origW * baseScale * zoom, origH * baseScale * zoom);
+    ctx.restore();
+  }
+
+  const v = validate();
+  const r = reqs();
+
+  // ── Zone bands (valid target areas) ──────────────────────────────────────
+  // Eye zone: from top (1 - eyeMax) to (1 - eyeMin)
+  ctx.fillStyle = 'rgba(137,180,250,0.14)';
+  ctx.fillRect(0, FH * (1 - r.eyeMax), FW, FH * (r.eyeMax - r.eyeMin));
+
+  // Chin zone: hair + headMin*FH  to  hair + headMax*FH
+  const czTop = v.hYc + FH * r.headMin;
+  const czBot = v.hYc + FH * r.headMax;
+  if (czBot > 0 && czTop < FH) {
+    ctx.fillStyle = 'rgba(166,227,161,0.14)';
+    ctx.fillRect(0, Math.max(0, czTop), FW, Math.min(FH, czBot) - Math.max(0, czTop));
+  }
+
+  // Zone labels
+  ctx.font = '10px Helvetica Neue, Arial, sans-serif';
+  ctx.textAlign = 'right';
+  ctx.fillStyle = 'rgba(137,180,250,0.55)';
+  ctx.fillText('eye zone', FW - 5, FH * (1 - r.eyeMax) + 11);
+  if (czBot > 8 && czTop < FH - 4) {
+    ctx.fillStyle = 'rgba(166,227,161,0.55)';
+    ctx.fillText('chin zone', FW - 5, Math.min(czTop + 11, FH - 4));
+  }
+  ctx.textAlign = 'left';
+
+  // ── Frame border ─────────────────────────────────────────────────────────
+  ctx.strokeStyle = (v.headOk && v.eyeOk) ? '#a6e3a1'
+                  : (v.headWarn && v.eyeOk) ? '#f9e2af'
+                  : '#45475a';
+  ctx.lineWidth = 3;
+  ctx.strokeRect(1.5, 1.5, FW - 3, FH - 3);
+
+  // ── Vertical center X line ────────────────────────────────────────────────
+  const cXc = imgToCanX(faceCX);
+  ctx.strokeStyle = '#89b4fa'; ctx.lineWidth = 1.5;
+  ctx.setLineDash([8, 5]);
+  ctx.beginPath(); ctx.moveTo(cXc, 0); ctx.lineTo(cXc, FH); ctx.stroke();
+  ctx.setLineDash([]);
+  // Label at bottom
+  ctx.font = 'bold 10px Helvetica Neue, Helvetica, Arial, sans-serif';
+  const cxLbl = 'center';
+  const cxTw  = ctx.measureText(cxLbl).width;
+  ctx.fillStyle = '#89b4facc';
+  rrect(ctx, cXc - cxTw/2 - 5, FH - 20, cxTw + 10, 14, 3); ctx.fill();
+  ctx.fillStyle = '#11111b'; ctx.textAlign = 'center';
+  ctx.fillText(cxLbl, cXc, FH - 9);
+  ctx.textAlign = 'left';
+
+  // ── Horizontal reference lines ────────────────────────────────────────────
+  const lines = [
+    { yc: v.hYc, color: v.headOk ? '#a6e3a1' : v.headWarn ? '#f9e2af' : '#f38ba8',
+      name: 'hair', info: v.headWarn ? 'estimated — drag to confirm' : null,            isOk: null       },
+    { yc: v.eYc, color: v.eyeOk  ? '#a6e3a1' : '#f38ba8', name: 'eyes',
+      info: `${(v.eyeFromBot*100).toFixed(1)}% from bottom`,                               isOk: v.eyeOk    },
+    { yc: v.cYc, color: v.headOk ? '#a6e3a1' : '#f38ba8', name: 'chin',
+      info: `head ${(v.headPct*100).toFixed(1)}%`,                                         isOk: v.headOk   },
+  ];
+
+  ctx.font = 'bold 11px Helvetica Neue, Helvetica, Arial, sans-serif';
+  for (const { yc, color, name, info, isOk } of lines) {
+    const y = Math.round(yc);
+    ctx.strokeStyle = color; ctx.lineWidth = 2;
+    ctx.setLineDash([9, 5]);
+    ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(FW, y); ctx.stroke();
+    ctx.setLineDash([]);
+
+    // Badge (right side)
+    const label = info ? `${name}  ${info}` : name;
+    const tw = ctx.measureText(label).width;
+    const bx = FW - tw - 14, bTop = y - 16;
+    ctx.fillStyle = color + 'cc';
+    rrect(ctx, bx, bTop, tw + 10, 15, 3); ctx.fill();
+    ctx.fillStyle = '#11111b';
+    ctx.fillText(label, bx + 5, bTop + 11);
+
+    // ✓/✗ icon (left side)
+    if (isOk !== null) {
+      ctx.fillStyle = color;
+      ctx.font = 'bold 13px Helvetica Neue, Arial, sans-serif';
+      ctx.fillText(isOk ? '✓' : '✗', 5, y - 3);
+      ctx.font = 'bold 11px Helvetica Neue, Helvetica, Arial, sans-serif';
+    }
+  }
+
+  updateSidebar(v);
+}
+
+function rrect(ctx, x, y, w, h, r) {
+  ctx.beginPath();
+  ctx.moveTo(x+r, y); ctx.lineTo(x+w-r, y); ctx.arcTo(x+w,y,   x+w,y+h, r);
+                       ctx.lineTo(x+w,y+h-r); ctx.arcTo(x+w,y+h,x,  y+h, r);
+                       ctx.lineTo(x+r,y+h);   ctx.arcTo(x,  y+h,x,  y,   r);
+                       ctx.lineTo(x,  y+r);   ctx.arcTo(x,  y,  x+w,y,   r);
+  ctx.closePath();
+}
+
+// ─── Sidebar update ────────────────────────────────────────────────────────────
+function updateSidebar(v) {
+  if (!origW) return;
+  const r = reqs();
+
+  const set = (id, text, cls) => {
+    const el = document.getElementById(id);
+    el.textContent = text; el.className = 'vval ' + cls;
+  };
+  set('v-head', `${(v.headPct    * 100).toFixed(1)} %`, v.headOk ? 'ok' : v.headWarn ? 'warn' : 'fail');
+  set('v-eye',  `${(v.eyeFromBot * 100).toFixed(1)} %`, v.eyeOk  ? 'ok' : 'fail');
+
+  const ts   = baseScale * zoom;
+  const srcW = FW / ts, srcH = FH / ts;
+  const outW = Math.max(r.minW, Math.round(srcW));
+  const outH = Math.max(r.minH, Math.round(srcH));
+  set('v-dims', `${outW} × ${outH} px`, 'ok');
+
+  const estB   = outW * outH * 0.35;
+  const maxB   = r.maxMB * 1024 * 1024;
+  const sizeOk = estB <= maxB;
+  set('v-size',
+    estB < 1024*1024 ? `~${Math.round(estB/1024)} KB` : `~${(estB/1024/1024).toFixed(1)} MB`,
+    sizeOk ? 'ok' : 'fail');
+
+  const badge  = document.getElementById('badge');
+  const allOk  = v.headOk && v.eyeOk && sizeOk;
+  const needsHairConfirm = v.headWarn && v.eyeOk && sizeOk;
+
+  if (allOk) {
+    badge.textContent = '✓  All requirements met'; badge.className = 'ready';
+  } else if (needsHairConfirm) {
+    badge.textContent = '⚠  Hair line not confirmed\nDrag it to the exact top of the head';
+    badge.className = 'unverified';
+  } else {
+    const msgs = [];
+    if (!v.headOk && !v.headWarn) msgs.push(`Head: ${(v.headPct*100).toFixed(1)}%  (need ${Math.round(r.headMin*100)}–${Math.round(r.headMax*100)}%)`);
+    if (!v.eyeOk)  msgs.push(`Eyes: ${(v.eyeFromBot*100).toFixed(1)}%  (need ${Math.round(r.eyeMin*100)}–${Math.round(r.eyeMax*100)}%)`);
+    if (!sizeOk)   msgs.push(`File too large (est. > ${r.maxMB} MB)`);
+    badge.textContent = msgs.join('\n'); badge.className = 'warn';
+  }
+}
+
+// ─── Mouse interaction ─────────────────────────────────────────────────────────
+function hitTest(mx, my) {
+  const v   = validate();
+  const cXc = imgToCanX(faceCX);
+  // Horizontal lines take priority
+  for (const [nm, yc] of [['hair', v.hYc], ['eye', v.eYc], ['chin', v.cYc]])
+    if (Math.abs(my - yc) <= SNAP) return nm;
+  // Vertical center line
+  if (Math.abs(mx - cXc) <= SNAP) return 'centerX';
+  return 'img';
+}
+
+function cursorFor(what) {
+  if (what === 'img')     return 'grab';
+  if (what === 'centerX') return 'ew-resize';
+  return 'ns-resize';
+}
+
+function onPress(e) {
+  const [mx, my] = cxy(e);
+  dragWhat = hitTest(mx, my);
+  dragPrev = [mx, my];
+  canvas.style.cursor = dragWhat === 'img' ? 'grabbing' : cursorFor(dragWhat);
+}
+function onMove(e) {
+  const [mx, my] = cxy(e);
+  if (dragWhat) {
+    const [px, py] = dragPrev; dragPrev = [mx, my];
+    if (dragWhat === 'img') {
+      panX += mx - px; panY += my - py;
+    } else if (dragWhat === 'centerX') {
+      faceCX = Math.max(0, Math.min(origW, canToImgX(mx)));
+    } else {
+      const clamp = y => Math.max(0, Math.min(origH, canToImgY(y)));
+      if (dragWhat === 'hair') { hairY = clamp(my); hairConfirmed = true; }
+      if (dragWhat === 'eye')  eyeY  = clamp(my);
+      if (dragWhat === 'chin') chinY = clamp(my);
+    }
+    draw();
+  } else {
+    canvas.style.cursor = cursorFor(hitTest(mx, my));
+  }
+}
+function onRelease() {
+  dragWhat = null; dragPrev = null;
+  if (canvas) canvas.style.cursor = 'grab';
+}
+
+// ─── Zoom ──────────────────────────────────────────────────────────────────────
+function applyZoom(factor, cx = FW/2, cy = FH/2) {
+  const nz = Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, zoom * factor));
+  panX = cx + (panX - cx) * (nz / zoom);
+  panY = cy + (panY - cy) * (nz / zoom);
+  zoom = nz; setZoomInput(); draw();
+}
+function doZoom(f)  { applyZoom(f); }
+function resetView() {
+  zoom = 1;
+  panX = (FW - origW * baseScale) / 2;
+  panY = (FH - origH * baseScale) / 2;
+  setZoomInput(); draw();
+}
+function setZoomInput() {
+  document.getElementById('zoom-input').value = Math.round(zoom * 100);
+}
+function setZoomFromInput() {
+  const v = parseFloat(document.getElementById('zoom-input').value);
+  if (!isNaN(v) && v > 0) {
+    const newZoom = Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, v / 100));
+    const cx = FW / 2, cy = FH / 2;
+    panX = cx + (panX - cx) * (newZoom / zoom);
+    panY = cy + (panY - cy) * (newZoom / zoom);
+    zoom = newZoom;
+    setZoomInput();
+    draw();
+  }
+}
+
+// ─── Position Image ────────────────────────────────────────────────────────────
+// Uses the current line positions to solve zoom + pan so both composition rules
+// are met simultaneously (centres of the valid ranges).
+// confirm=true when called from the button (user has placed lines manually);
+// confirm=false when called internally after auto-detect (hair still estimated).
+function positionFromLines(confirm = true) {
+  if (!origFile) return;
+  const r = reqs();
+  const headPxImg = chinY - hairY;
+  if (headPxImg <= 0) {
+    toast('Chin line must be below the hair line.', 'err'); return;
+  }
+
+  const targetHead = (r.headMin + r.headMax) / 2;   // e.g. 0.55
+  const targetEye  = (r.eyeMin  + r.eyeMax)  / 2;   // e.g. 0.55
+
+  const newZoom = Math.min(MAX_ZOOM, Math.max(MIN_ZOOM,
+    (targetHead * FH) / (headPxImg * baseScale)));
+
+  // Solve panY so eye sits at the correct height from the bottom
+  const newPanY = FH * (1 - targetEye) - eyeY  * baseScale * newZoom;
+  // Centre face X in the frame
+  const newPanX = FW / 2               - faceCX * baseScale * newZoom;
+
+  zoom = newZoom; panX = newPanX; panY = newPanY;
+  if (confirm) hairConfirmed = true;
+
+  setZoomInput();
+  draw();
+
+  if (confirm) {
+    toast('✓ Image positioned. Validate the result and save when ready.', 'ok');
+  }
+}
+
+// ─── Auto-detect (MediaPipe) ───────────────────────────────────────────────────
+// Detects face landmarks, places all 4 reference lines, then calls positionFromLines.
+async function autoDetect() {
+  if (!origFile) return;
+  [btnDt, btnPos].forEach(b => b.disabled = true);
+  btnDt.textContent = 'Detecting…';
+  try {
+    const fd = new FormData(); fd.append('file', origFile);
+    const res = await fetch('/detect', { method: 'POST', body: fd });
+    const data = await res.json();
+    if (!res.ok) { toast(data.error || 'Detection failed.', 'err'); return; }
+
+    // Place reference lines from MediaPipe result
+    hairY  = data.hair_y        * origH;
+    eyeY   = data.eye_y         * origH;
+    chinY  = data.chin_y        * origH;
+    faceCX = data.face_center_x * origW;
+    hairConfirmed = false;  // auto-estimated — user must verify hair line
+
+    // Position image (without confirming — hair still needs user check)
+    positionFromLines(false);
+
+    toast('✓ Auto-positioned.\nHair line is estimated — drag it to the exact top of the head to confirm.');
+  } catch (err) {
+    toast('Error: ' + err.message, 'err');
+  } finally {
+    [btnDt, btnPos].forEach(b => b.disabled = false);
+    btnDt.textContent = '✨ Auto-detect';
+  }
+}
+
+// ─── Browse folder ─────────────────────────────────────────────────────────────
+async function browseDest() {
+  try {
+    const res  = await fetch('/browse');
+    const data = await res.json();
+    if (!res.ok) { toast(data.error || 'No folder selected', 'err'); return; }
+    document.getElementById('dest-path').value = data.path;
+  } catch (err) {
+    toast('Browse error: ' + err.message, 'err');
+  }
+}
+
+// ─── Save ──────────────────────────────────────────────────────────────────────
+function shakeBadge() {
+  const el = document.getElementById('badge');
+  el.classList.remove('shake');
+  void el.offsetWidth;
+  el.classList.add('shake');
+  el.addEventListener('animationend', () => el.classList.remove('shake'), { once: true });
+}
+
+async function save() {
+  if (!origFile) return;
+  const v = validate();
+  const r = reqs();
+
+  // ── Hard block: hair line must be manually confirmed ──────────────────────
+  if (v.headWarn) {
+    shakeBadge();
+    toast('Hair line is not confirmed.\nDrag it to the exact top of the head,\nthen click "📐 Position Image" again.', 'err');
+    return;
+  }
+
+  // ── Hard block: composition must pass ──────────────────────────────────────
+  if (!v.headOk || !v.eyeOk) {
+    shakeBadge();
+    const lines = [];
+    if (!v.headOk) lines.push(
+      `• Head height is ${(v.headPct*100).toFixed(1)}% — must be ${Math.round(r.headMin*100)}–${Math.round(r.headMax*100)}%`);
+    if (!v.eyeOk) lines.push(
+      `• Eye level is ${(v.eyeFromBot*100).toFixed(1)}% from bottom — must be ${Math.round(r.eyeMin*100)}–${Math.round(r.eyeMax*100)}%`);
+    lines.push('Adjust the lines and click "📐 Position Image".');
+    toast(lines.join('\n'), 'err');
+    return;
+  }
+
+  const ts   = baseScale * zoom;
+  const fd   = new FormData();
+  fd.append('file',      origFile);
+  fd.append('src_x',    (-panX / ts).toFixed(4));
+  fd.append('src_y',    (-panY / ts).toFixed(4));
+  fd.append('src_w',    (FW    / ts).toFixed(4));
+  fd.append('src_h',    (FH    / ts).toFixed(4));
+  fd.append('fmt',      document.getElementById('fmt').value);
+  fd.append('save_dir', document.getElementById('dest-path').value);
+  fd.append('save_name',document.getElementById('dest-name').value || 'passport_photo');
+  fd.append('min_w',    r.minW);
+  fd.append('min_h',    r.minH);
+  fd.append('max_mb',   r.maxMB);
+
+  btnSv.disabled = true; btnSv.textContent = 'Processing…';
+  try {
+    const res = await fetch('/crop', { method: 'POST', body: fd });
+
+    // Server-side save returns JSON
+    const ct = res.headers.get('Content-Type') || '';
+    if (ct.includes('application/json')) {
+      const data = await res.json();
+      if (!res.ok) { toast(data.error || 'Server error', 'err'); return; }
+      toast(`✓ Saved to:\n${data.saved}\n${data.dimensions} px  •  ${data.size_kb} KB`, 'ok');
+      return;
+    }
+
+    // Browser download
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({ error: 'Server error' }));
+      toast(err.error || 'Server error', 'err'); return;
+    }
+    const dims   = res.headers.get('X-Dimensions') || '?';
+    const sizeKB = res.headers.get('X-Size-KB')    || '?';
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(await res.blob());
+    a.download = `${document.getElementById('dest-name').value || 'passport_photo'}.`
+               + (document.getElementById('fmt').value === 'png' ? 'png' : 'jpg');
+    a.click(); URL.revokeObjectURL(a.href);
+    toast(`✓ Downloaded  ${dims} px  •  ${sizeKB} KB`, 'ok');
+  } catch (err) {
+    toast('Request failed: ' + err.message, 'err');
+  } finally {
+    btnSv.disabled = false; btnSv.textContent = 'Save Photo';
+  }
+}
+
+// ─── Toast ─────────────────────────────────────────────────────────────────────
+let toastT;
+function toast(msg, type = '') {
+  const el = document.getElementById('toast');
+  el.textContent = msg; el.className = `show${type ? ' '+type : ''}`;
+  clearTimeout(toastT);
+  toastT = setTimeout(() => { el.className = ''; }, 4000);
+}
+</script>
+</body>
+</html>
